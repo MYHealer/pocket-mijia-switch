@@ -75,12 +75,15 @@ static void refresh_menu(void)
         items[0] = "SYNC NOW";
         title = "TIME SYNC"; count = SYNC_MENU_COUNT;
     } else {
-        alarm_cfg_t a = alarm_get();
+        /* ★编辑态显示临时值 s_edit_cfg，非编辑态才显示 NVS 持久化值。
+         *   否则拧旋钮改了 hour/min 但屏幕读 alarm_get() 仍是旧值，
+         *   表现为"闹钟无法选时间"。 */
+        alarm_cfg_t a = s_editing ? s_edit_cfg : alarm_get();
         snprintf(b0, sizeof(b0), "ALARM:%s", a.enabled ? "ON" : "OFF");
         snprintf(b1, sizeof(b1), "HOUR:%02d", a.hour);
         snprintf(b2, sizeof(b2), "MIN :%02d", a.min);
         items[0] = b0; items[1] = b1; items[2] = b2;
-        title = "ALARM"; count = ALARM_MENU_COUNT;
+        title = s_editing ? "ALARM EDIT" : "ALARM"; count = ALARM_MENU_COUNT;
     }
     oled_ui_show_menu(title, items, count, s_menu_idx, s_mijia_on, s_vib_on);
 }

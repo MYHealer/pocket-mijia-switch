@@ -69,8 +69,8 @@ bool alarm_tick(int hour, int min)
     if (!c.enabled) return false;
     if (hour == c.hour && min == c.min && !s_fired_today) {
         s_fired_today = true;
-        ESP_LOGI(TAG, "FIRE %02d:%02d -> 5 vibes", hour, min);
-        drv2605_play_pattern(5);
+        ESP_LOGI(TAG, "FIRE %02d:%02d -> full-strength 3 vibes", hour, min);
+        drv2605_alarm();
         return true;
     }
     return false;

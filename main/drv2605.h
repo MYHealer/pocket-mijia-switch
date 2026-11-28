@@ -23,6 +23,9 @@ void drv2605_play_click(void);
 /** 闹钟：规律振动 n 下（每次 click 间隔约 400ms）。非阻塞。 */
 void drv2605_play_pattern(int times);
 
+/** 闹钟：满幅(v1.0 强度) + 节奏振动 3 下；振完自动恢复按键限流值。 */
+void drv2605_alarm(void);
+
 /** 立即停止波形输出。 */
 void drv2605_stop(void);
 

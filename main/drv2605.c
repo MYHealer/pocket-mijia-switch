@@ -48,6 +48,10 @@
 #define LIB_LRA       6
 #define EFF_LRA_CLICK 1      /* LRA 库效果1：强点击（库6 波形表） */
 
+/* 输出幅度：按键/旋钮用限流值防累积电流重启；闹钟短时满幅确保可感知 */
+#define RATEDV_LIMITED 0x70
+#define RATEDV_FULL    0x99
+
 static const char *TAG = "drv2605";
 static i2c_master_dev_handle_t s_dev = NULL;
 
@@ -115,6 +119,30 @@ void drv2605_play_pattern(int times)
     if (times < 1) times = 1;
     if (times > 10) times = 10;
     xTaskCreate(alarm_vibe_task, "alm_vibe", 2048, (void *)(intptr_t)times, 1, NULL);
+}
+
+/* 闹钟专用：满幅 3 下 + 紧凑节奏（400ms/下），确保用户能感觉到。
+ * 按键/旋钮仍用限流 0x70，闹钟是低频短时事件，满幅不会持续拉低电压。
+ * 结束后恢复 0x70，避免后续按键电流过大。 */
+static void alarm_full_task(void *arg)
+{
+    (void)arg;
+    drv2605_set_enabled(true);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    wr(REG_RATEDV, RATEDV_FULL);      /* 临时满幅 */
+    for (int i = 0; i < 3; i++) {
+        wr(REG_WAVESEQ1, EFF_LRA_CLICK);
+        wr(REG_WAVESEQ2, 0x00);
+        wr(REG_GO, 0x01);
+        vTaskDelay(pdMS_TO_TICKS(400));   /* 节奏：400ms/下 */
+    }
+    wr(REG_RATEDV, RATEDV_LIMITED);   /* 恢复限流，避免后续按键电流过大 */
+    vTaskDelete(NULL);
+}
+
+void drv2605_alarm(void)
+{
+    xTaskCreate(alarm_full_task, "alm_full", 2048, NULL, 1, NULL);
 }
 
 /* 诊断：RTP 模式满幅持续驱动，绕开 ROM 库与 GO 触发。
@@ -219,14 +247,19 @@ esp_err_t drv2605_init(i2c_master_bus_handle_t bus)
 
     /* FEEDBACK: bit7=N_ERM_LRA=1(LRA), FB_BRAKE=2, LOOP_GAIN=2 */
     wr(REG_FEEDBACK, 0xA8);
-    wr(REG_RATEDV, 0x99);                          /* 额定电压（开环满幅基准）*/
-    wr(REG_CLAMPV, 0xAC);                          /* 过压钳位 */
+    /* ★限流主手段：RATEDV 从满幅 0x99 降到 0x70（约 73%）。开环 LRA 的输出
+     *   幅度正比于 RATEDV，H 桥电流随之线性下降 → 振动峰值电流显著减小，
+     *   避免电池供电下电压跌落导致系统重启。 */
+    wr(REG_RATEDV, RATEDV_LIMITED);
+    /* ★钳位电压 0xAC→0x80：限制电荷泵/输出峰值电压，进一步削尖峰电流。 */
+    wr(REG_CLAMPV, 0x80);
 
     /* CONTROL3: bit0=LRA_OPEN_LOOP=1（开环），bit5=ERM_OPEN_LOOP=0
      * 其余保持默认（0x80 是保留位常见上电值，这里直接用 0x01 更干净）*/
     wr(REG_CONTROL3, 0x01);
-    /* CONTROL1: STARTUP_BOOST=1，DRIVE_TIME 默认 */
-    wr(REG_CONTROL1, 0x80);
+    /* ★CONTROL1: STARTUP_BOOST(bit7) 从 1 改 0，去掉启动瞬间过驱尖峰电流。
+     *   bit4:2 OVERDRIVE_TIME 保持默认(0)，不加额外过驱。 */
+    wr(REG_CONTROL1, 0x00);
 
     /* 130Hz → T=7692us → OL_LRA_PERIOD = 7692/98.46 ≈ 78 = 0x4E */
     wr(REG_OL_LRA, 0x4E);
