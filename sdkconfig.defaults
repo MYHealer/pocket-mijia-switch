@@ -1,0 +1,65 @@
+# ESP32-C3 pocket watch - OLED时钟 + 米家单键开关 + DRV2605L振动
+# ESP-IDF 5.5.4 目标配置
+CONFIG_IDF_TARGET="esp32c3"
+
+# --- 4MB Flash，自定义分区 ---
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# --- Coredump：崩溃现场存 flash，供 idf.py coredump-info 解析 ---
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+
+# --- WiFi STA + SoftAP（AP 配网）---
+# 注：CONFIG_ESP_WIFI_ENABLED 是 hidden 符号（SOC_WIFI_SUPPORTED 强制 y），写了也无效
+CONFIG_ESP_WIFI_STA_DISCONNECTED_PM_ENABLE=y
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
+CONFIG_LWIP_DHCPS=y
+
+# --- SNTP（NTP 时间）---
+# 注：IDF 5.5 无独立 sntp 组件，SNTP 已并入 lwip，无 ESP_SNTP_* 开关符号。
+#     服务器名不来自 Kconfig，硬编码在 wifi_port.c 的 start_sntp()：
+#     esp_sntp_setservername(0, "ntp.aliyun.com") / (1, "pool.ntp.org")
+
+# --- LWIP：只留 IPv4 + DNS 即可，省内存 ---
+CONFIG_LWIP_IPV6=n
+
+# --- mbedTLS：需要 SHA1（RC4 签名）；SHA256 在 IDF 5.x 默认开启 ---
+# api.mijia.tech 是公网真实 HTTPS，证书 bundle 必须开，否则 TLS 握手必败
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_SHA1_C=y
+# 注：RC4 由驱动手写（mbedTLS 5.x 已移除 RC4 cipher），无需配置
+
+# --- NimBLE（米家无线开关广播；WiFi 直连已停用，内存让给 BT）---
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=y
+CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=n
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_MAX_BONDS=1
+CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=256
+CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=4096
+CONFIG_BT_NIMBLE_NVS_PERSIST=n
+
+# --- ESP HTTP Client：HTTPS 用于 api.mijia.tech ---
+CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS=y
+
+# --- 主任务栈加大：MIoT 请求 + 解析 + BLE 加密组帧占栈，light sleep 唤醒路径更深 ---
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+
+# --- C3 无 PSRAM 支持（SOC 层面不存在 SPIRAM 符号），全部内部 RAM ---
+
+# --- 编译输出更小、默认 ---
+# CONFIG_COMPILER_OPTIMIZATION_PERF is not set
+
+# --- BOD 阈值放宽到等级5(~2.74V)：保留欠压检测，避免配网期 WiFi 满功率发射误触发复位 ---
+CONFIG_ESP_BROWNOUT_DET_LVL_SEL_5=y
+CONFIG_ESP_BROWNOUT_DET_LVL=5
+
+# --- 任务看门狗放宽到 30s：运行态 esp_wifi_start()/NVS 操作偶发 >5s，避免误复位 ---
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=30

@@ -1,0 +1,24 @@
+# ESP-IDF 构建产物
+build/
+*.bin
+*.elf
+*.map
+
+# 本地配置（含机器特定路径/端口，不入库）
+sdkconfig
+sdkconfig.old
+
+# 编译日志
+build.txt
+flash.txt
+
+# 工具/IDE
+docs/superpowers/
+.vscode/
+.idea/
+*.pyc
+__pycache__/
+
+# 本地调试
+*.log
+.DS_Store
