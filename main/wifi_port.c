@@ -106,6 +106,16 @@ static void save_cred(const char *ssid, const char *pass)
     nvs_close(h);
 }
 
+void wifi_port_reset_config(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_erase_all(h);      /* ssid/pass + mijia_on/vib_on 全清，恢复默认 */
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
 /* ---------------- HTTP 配网页面 ---------------- */
 static const char *FORM_PAGE =
     "<html><head><title>PMJ Setup</title></head><body>"

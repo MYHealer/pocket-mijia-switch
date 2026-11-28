@@ -203,6 +203,36 @@ void drv2605_diag(void)
              gpio_get_level(DRV_EN_GPIO), rd(REG_MODE), rd(REG_GO), rd(REG_STATUS), rd(REG_LIBRARY));
 }
 
+/* 写全部 LRA 开环寄存器（init 与休眠唤醒共用；EN 掉电后寄存器丢失需重写） */
+static void configure_regs(void)
+{
+    wr(REG_MODE, MODE_INT_TRIG);
+    wr(REG_FEEDBACK, 0xA8);
+    wr(REG_RATEDV, RATEDV_LIMITED);   /* 限流：防振动电流过大重启 */
+    wr(REG_CLAMPV, 0x80);
+    wr(REG_CONTROL3, 0x01);           /* LRA 开环 */
+    wr(REG_CONTROL1, 0x00);           /* 关 STARTUP_BOOST */
+    wr(REG_OL_LRA, 0x4E);             /* 130Hz */
+    wr(REG_LIBRARY, LIB_LRA);
+    wr(REG_WAVESEQ1, EFF_LRA_CLICK);
+    wr(REG_WAVESEQ2, 0x00);
+    wr(REG_RTPIN, 0x00);
+    wr(REG_OVERDRIVE, 0x00);
+    wr(REG_SUSTAINPOS, 0x00);
+    wr(REG_SUSTAINNEG, 0x00);
+    wr(REG_BREAK, 0x00);
+    wr(REG_AUDIOMAX, 0x64);
+    wr(REG_GO, 0x00);
+}
+
+void drv2605_wake(void)
+{
+    if (!s_dev) return;
+    drv2605_set_enabled(true);
+    vTaskDelay(pdMS_TO_TICKS(20));    /* EN 建立时间 */
+    configure_regs();                 /* EN 掉电后寄存器丢失，必须重写 */
+}
+
 esp_err_t drv2605_init(i2c_master_bus_handle_t bus)
 {
     gpio_config_t cfg = {
@@ -240,41 +270,9 @@ esp_err_t drv2605_init(i2c_master_bus_handle_t bus)
     }
 
     /* ===== LRA 开环模式（datasheet 8.5.4.2）=====
-     * 闭环 autocal 对 0916 小 LRA 失败（DIAG_RESULT=1），输出饱和直流（OUT+=5V/OUT-=0V），
-     * 无交流振荡 → 不震。改为开环：N_ERM_LRA=1 + LRA_OPEN_LOOP=1，
-     * 驱动频率由 OL_LRA_PERIOD 直接给出，跳过失败的 autocal。 */
-    wr(REG_MODE, MODE_INT_TRIG);                   /* 退出 standby */
-
-    /* FEEDBACK: bit7=N_ERM_LRA=1(LRA), FB_BRAKE=2, LOOP_GAIN=2 */
-    wr(REG_FEEDBACK, 0xA8);
-    /* ★限流主手段：RATEDV 从满幅 0x99 降到 0x70（约 73%）。开环 LRA 的输出
-     *   幅度正比于 RATEDV，H 桥电流随之线性下降 → 振动峰值电流显著减小，
-     *   避免电池供电下电压跌落导致系统重启。 */
-    wr(REG_RATEDV, RATEDV_LIMITED);
-    /* ★钳位电压 0xAC→0x80：限制电荷泵/输出峰值电压，进一步削尖峰电流。 */
-    wr(REG_CLAMPV, 0x80);
-
-    /* CONTROL3: bit0=LRA_OPEN_LOOP=1（开环），bit5=ERM_OPEN_LOOP=0
-     * 其余保持默认（0x80 是保留位常见上电值，这里直接用 0x01 更干净）*/
-    wr(REG_CONTROL3, 0x01);
-    /* ★CONTROL1: STARTUP_BOOST(bit7) 从 1 改 0，去掉启动瞬间过驱尖峰电流。
-     *   bit4:2 OVERDRIVE_TIME 保持默认(0)，不加额外过驱。 */
-    wr(REG_CONTROL1, 0x00);
-
-    /* 130Hz → T=7692us → OL_LRA_PERIOD = 7692/98.46 ≈ 78 = 0x4E */
-    wr(REG_OL_LRA, 0x4E);
-
-    /* 库6（LRA 波形表）+ 序列 strong click */
-    wr(REG_LIBRARY, LIB_LRA);
-    wr(REG_WAVESEQ1, EFF_LRA_CLICK);
-    wr(REG_WAVESEQ2, 0x00);
-    wr(REG_RTPIN, 0x00);
-    wr(REG_OVERDRIVE, 0x00);
-    wr(REG_SUSTAINPOS, 0x00);
-    wr(REG_SUSTAINNEG, 0x00);
-    wr(REG_BREAK, 0x00);
-    wr(REG_AUDIOMAX, 0x64);
-    wr(REG_GO, 0x00);
+     * 闭环 autocal 对 0916 小 LRA 失败，改开环；配置集中在 configure_regs()。
+     * 休眠唤醒后 EN 掉电导致寄存器丢失，drv2605_wake() 会重写同一组配置。 */
+    configure_regs();
 
     /* 读回确认：期望 lib=0x06 fb=0xA8 c3=0x01 ol=0x4E */
     ESP_LOGI(TAG, "DRV2605L init OK (LRA open-loop) mode=0x%02X lib=0x%02X fb=0x%02X "

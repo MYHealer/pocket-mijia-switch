@@ -75,3 +75,8 @@ bool alarm_tick(int hour, int min)
     }
     return false;
 }
+
+void alarm_mark_fired(void)
+{
+    s_fired_today = true;
+}

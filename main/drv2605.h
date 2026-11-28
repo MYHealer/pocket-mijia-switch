@@ -17,6 +17,9 @@ esp_err_t drv2605_init(i2c_master_bus_handle_t bus);
 /** 硬件使能/关断（GPIO7 EN）。 */
 void drv2605_set_enabled(bool on);
 
+/** 先拉高 EN 再重写 LRA 开环寄存器配置（休眠唤醒后恢复用）。 */
+void drv2605_wake(void);
+
 /** 播放一次点击波形（ROM 库 A 的 Strong Click）。内部自动使能。 */
 void drv2605_play_click(void);
 

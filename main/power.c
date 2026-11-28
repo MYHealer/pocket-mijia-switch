@@ -80,6 +80,7 @@ bool power_tick(void)
     /* ---- 进入 light sleep ---- */
     ESP_LOGI(TAG, "idle %lldms -> light sleep", (long long)(idle_us / 1000));
     oled_ui_set_power(false);       /* OLED 0xAE 睡眠 */
+    drv2605_set_enabled(false);     /* ★IO7 拉低：DRV2605 掉电，休眠不常开省电 */
 
     /* 闹钟：用本地 RTC 时间算距下次闹钟秒数，设精确唤醒（休眠中到点也能振）
      * 无闹钟或太远(>12h)则不设，避免定时器溢出。 */
@@ -94,6 +95,7 @@ bool power_tick(void)
     if (err != ESP_OK) {
         /* sleep reject（如 BLE/WiFi 活动未允许休眠）：恢复显示，稍后重试 */
         ESP_LOGW(TAG, "light sleep rejected: %s", esp_err_to_name(err));
+        drv2605_wake();              /* 没睡成，恢复 DRV */
         oled_ui_set_power(true);
         power_feed();
         return false;
@@ -114,14 +116,20 @@ bool power_tick(void)
     s_woke_confirm = by_conf;
     s_woke_back = !by_conf && !by_timer;
 
+    /* ★唤醒即恢复 DRV2605：EN 拉高 + 重写寄存器（休眠掉电后配置丢失）。
+     *   闹钟定时器唤醒要立刻振动，必须先恢复；CONFIRM/BACK 同理。 */
+    drv2605_wake();
+
     ESP_LOGI(TAG, "woke: cause=%d mask=0x%llx -> %s",
              cause, (unsigned long long)gpio_mask,
              by_conf ? "CONFIRM/light-on" : (by_timer ? "TIMER/alarm" : "BACK/mijia"));
 
     if (by_timer) {
-        /* 闹钟到点：休眠中直接规律振动 5 下（本地 RTC 计时） */
-        ESP_LOGI(TAG, "alarm timer woke -> vibrate 5x");
-        drv2605_play_pattern(5);
+        /* 闹钟到点：休眠中被 RTC 定时器唤醒 → 满幅 3 下节奏振动。
+         * DRV2605 已由 drv2605_wake() 恢复供电+寄存器，可以正常驱动。 */
+        ESP_LOGI(TAG, "alarm timer woke -> full-strength 3 vibes");
+        drv2605_alarm();
+        alarm_mark_fired();   /* 防主循环 alarm_tick() 同分钟再振一次 */
         oled_ui_set_power(true);
         power_feed();
     } else if (by_conf) {
@@ -140,6 +148,18 @@ void power_lock_now(void)
     if (s_sleeping) return;
     ESP_LOGI(TAG, "manual lock -> light sleep");
     oled_ui_set_power(false);
+    drv2605_set_enabled(false);     /* ★IO7 拉低：休眠期间 DRV2605 掉电省电 */
+
+    /* ★闹钟定时器唤醒：手动锁屏也必须能被闹钟唤醒（此前只有 power_tick 设了，
+     *   导致手动锁屏后闹钟永不响）。用本地 RTC 算距下次闹钟秒数。 */
+    int alarm_s = alarm_seconds_until_next();
+    if (alarm_s > 0 && alarm_s < 12 * 3600) {
+        esp_sleep_enable_timer_wakeup((uint64_t)alarm_s * 1000000ULL);
+        ESP_LOGI(TAG, "lock: alarm armed in %ds", alarm_s);
+    } else {
+        esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+    }
+
     esp_err_t err = esp_light_sleep_start();
     esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
     uint64_t gpio_mask = (cause == ESP_SLEEP_WAKEUP_GPIO)
@@ -151,18 +171,27 @@ void power_lock_now(void)
     s_woke_confirm = by_conf;
     s_woke_back = !by_conf && !by_timer;
 
+    drv2605_wake();              /* ★唤醒恢复 DRV2605（EN + 寄存器） */
+
     ESP_LOGI(TAG, "lock woke: cause=%d mask=0x%llx -> %s", cause,
              (unsigned long long)gpio_mask,
              by_conf ? "CONFIRM" : (by_timer ? "TIMER" : "BACK/mijia"));
 
-    if (by_conf || by_timer) {
-        oled_ui_set_power(true);   /* CONFIRM 或闹钟：亮屏 */
-        if (by_conf) while (gpio_get_level(CONFIRM_GPIO) == 0) vTaskDelay(pdMS_TO_TICKS(20));
+    if (by_timer) {
+        /* ★手动锁屏态下闹钟到点：满幅 3 下振动（DRV2605 已 wake 恢复） */
+        ESP_LOGI(TAG, "lock: alarm timer woke -> full-strength 3 vibes");
+        drv2605_alarm();
+        alarm_mark_fired();   /* 防主循环重复振 */
+        oled_ui_set_power(true);
+    } else if (by_conf) {
+        oled_ui_set_power(true);   /* CONFIRM：亮屏 */
+        while (gpio_get_level(CONFIRM_GPIO) == 0) vTaskDelay(pdMS_TO_TICKS(20));
     } else {
         while (gpio_get_level(BACK_GPIO) == 0) vTaskDelay(pdMS_TO_TICKS(20));
     }
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "lock sleep rejected: %s", esp_err_to_name(err));
+        drv2605_wake();              /* 没睡成，恢复 DRV */
         oled_ui_set_power(true);
     }
     power_feed();

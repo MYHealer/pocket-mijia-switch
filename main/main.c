@@ -31,8 +31,9 @@ static bool s_oled_ok  = false;
 static int  s_menu_idx = 0;
 static int  s_menu_page = 0;   /* 0=MAIN 1=TIMESYNC 2=ALARM */
 static bool s_editing = false; /* ALARM 子菜单：编辑态（旋钮改值） */
+static bool s_reset_confirm = false; /* RESET AP 二次确认标志 */
 static alarm_cfg_t s_edit_cfg; /* 编辑态临时值，退出时才写 NVS */
-#define MAIN_MENU_COUNT 4
+#define MAIN_MENU_COUNT 5
 #define SYNC_MENU_COUNT 1
 #define ALARM_MENU_COUNT 3
 
@@ -62,7 +63,7 @@ static void refresh_menu(void)
 {
     if (!s_oled_ok) return;
     char b0[24], b1[24], b2[24];
-    const char *items[4];
+    const char *items[5];
     const char *title;
     int count;
 
@@ -70,6 +71,7 @@ static void refresh_menu(void)
         snprintf(b0, sizeof(b0), "MIJIA:%s", s_mijia_on ? "ON" : "OFF");
         snprintf(b1, sizeof(b1), "VIBE:%s",  s_vib_on   ? "ON" : "OFF");
         items[0] = b0; items[1] = b1; items[2] = "TIME SYNC"; items[3] = "ALARM";
+        items[4] = s_reset_confirm ? "PRESS AGAIN!" : "RESET AP";
         title = "SETTINGS"; count = MAIN_MENU_COUNT;
     } else if (s_menu_page == 1) {
         items[0] = "SYNC NOW";
@@ -324,6 +326,7 @@ void app_main(void)
                             else s_edit_cfg.enabled = !s_edit_cfg.enabled;
                         } else if (s_menu_idx < n - 1) {
                             s_menu_idx++;                       /* 到头停，不 wrap */
+                            s_reset_confirm = false;            /* 换项即取消 RESET 确认 */
                         }
                         changed = true;
                         break;
@@ -335,6 +338,7 @@ void app_main(void)
                             else s_edit_cfg.enabled = !s_edit_cfg.enabled;
                         } else if (s_menu_idx > 0) {
                             s_menu_idx--;                       /* 到头停，不 wrap */
+                            s_reset_confirm = false;            /* 换项即取消 RESET 确认 */
                         }
                         changed = true;
                         break;
@@ -349,8 +353,16 @@ void app_main(void)
                                 wifi_port_config_set_bool("vib_on", s_vib_on);
                             } else if (s_menu_idx == 2) {
                                 s_menu_page = 1; s_menu_idx = 0; s_editing = false;  /* 进 TIME SYNC */
-                            } else {
+                            } else if (s_menu_idx == 3) {
                                 s_menu_page = 2; s_menu_idx = 0; s_editing = false;  /* 进 ALARM */
+                            } else {
+                                /* RESET AP：二次确认，防误触清掉配网 */
+                                if (!s_reset_confirm) {
+                                    s_reset_confirm = true;   /* 等第二次按下，菜单项显示 PRESS AGAIN */
+                                } else {
+                                    wifi_port_reset_config();   /* 清 pwcfg 凭据+配置 */
+                                    esp_restart();              /* 重启进 SoftAP 配网 */
+                                }
                             }
                         } else if (s_menu_page == 1) {
                             /* TIME SYNC：立即对时 */

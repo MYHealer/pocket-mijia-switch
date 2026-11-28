@@ -18,6 +18,9 @@ esp_err_t wifi_port_init(void);
 /** 强制进入 SoftAP 配网模式（供「重新配网」入口调用）。 */
 void wifi_port_start_ap(void);
 
+/** 清除 WiFi 凭据与通用配置，重启后进入 SoftAP 配网（菜单 RESET 调用）。 */
+void wifi_port_reset_config(void);
+
 /** 临时开 WiFi 对时一次：连 STA→等 SNTP→关 WiFi（菜单 TIME SYNC 调用，阻塞）。 */
 void wifi_port_timesync_once(void);
 

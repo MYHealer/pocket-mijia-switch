@@ -29,6 +29,9 @@ bool alarm_tick(int hour, int min);
  *  供 light sleep 前设置 RTC 定时唤醒。 */
 int alarm_seconds_until_next(void);
 
+/** 标记本分钟闹钟已触发（休眠定时器唤醒振动后调用，防主循环重复振）。 */
+void alarm_mark_fired(void);
+
 #ifdef __cplusplus
 }
 #endif
